@@ -40,8 +40,12 @@ Item {
   property color foreground: Commons.Color.bar.text
   // How much of it shows, from its left edge.
   property real shownWidth: width
-  // The screen it is drawn on.
+  // The screen it is drawn on, and the space it is in: with each monitor
+  // keeping a space of its own, the list marks the one this screen shows
+  // rather than the one the focused screen does.
   property var screen: null
+  readonly property string screenSpace: root.screen && root.sidebar
+    ? Spaces.monitorNamed(root.sidebar.now, root.screen.name).space : ""
   // The widgets under each space's name, as bar widget entries
   // (Spaces.sidebarSlot), and the bar's widget registry, where a plugin's
   // widget is found.
@@ -348,6 +352,7 @@ Item {
           required property var modelData
           required property int index
           readonly property bool selected: index === root.sidebar.selectedIndex
+            || (root.screenSpace !== "" && modelData.id === root.screenSpace)
           // Its name is being typed.
           readonly property bool renaming: !!root.controller && root.controller.renaming !== "" && root.controller.renaming === modelData.id
           readonly property bool menuOpen: !!root.controller && root.controller.menuFor !== "" && root.controller.menuFor === modelData.id

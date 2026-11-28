@@ -173,8 +173,21 @@ end
 
 -- Brings the monitors that show another space to this one. Those already on
 -- it keep the tab they show.
+-- Whether each monitor keeps a space of its own. `space` writes a file beside
+-- its state when it reads the config, as none of the TOML reaches here.
+local STATE = require("default.hypr.paths").state_home .. "/omarchy-spaces"
+local function independent()
+  local file = io.open(STATE .. "/independent")
+  if not file then
+    return false
+  end
+  file:close()
+  return true
+end
+
 local function follow()
-  if not current then
+  -- Each monitor keeps its own space: what you do on one stays there.
+  if not current or independent() then
     return
   end
   quietly(function()

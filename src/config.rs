@@ -23,6 +23,8 @@ pub struct Config {
     pub restore: Restore,
     /// The sounds when an agent needs you (`sound.rs`).
     pub sounds: Sounds,
+    /// Whether each monitor keeps a space of its own.
+    pub monitors: Monitors,
     #[serde(flatten)]
     unknown: Unknown,
 }
@@ -54,6 +56,20 @@ impl Default for Restore {
     }
 }
 
+/// `[monitors]`: whether each monitor keeps a space of its own.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Monitors {
+    /// Whether going to a space stays on the monitor you did it on. On, each
+    /// monitor keeps a space of its own, as its workspaces are its own: one can
+    /// sit on a dashboard while another moves through projects. Off (the
+    /// default), every monitor follows into the same space, with a tab of its
+    /// own in it.
+    pub independent: bool,
+    #[serde(flatten)]
+    unknown: Unknown,
+}
+
 /// `[sounds]`: whether to play them, and files in place of the defaults.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -68,9 +84,12 @@ pub struct Sounds {
 }
 
 impl Config {
-    /// Reads the config file, or the defaults when there is none.
+    /// Reads the config file, or the defaults when there is none, and leaves
+    /// what the Hyprland side needs beside the state.
     pub fn load() -> Result<Self> {
-        Self::load_from(&paths::config_file())
+        let config = Self::load_from(&paths::config_file())?;
+        config.publish();
+        Ok(config)
     }
 
     /// Reads the config file, warning and falling back to defaults when it
@@ -100,12 +119,25 @@ impl Config {
         }
     }
 
+    /// Leaves the settings the Lua in Hyprland can't read where it can find
+    /// them: it has no TOML parser, so whether each monitor keeps a space of
+    /// its own is a file beside the state, there or not.
+    fn publish(&self) {
+        let marker = paths::state_dir().join("independent");
+        let _ = if self.monitors.independent {
+            fs::create_dir_all(paths::state_dir()).and_then(|_| fs::write(&marker, b""))
+        } else {
+            fs::remove_file(&marker).or(Ok(()))
+        };
+    }
+
     /// The settings that aren't ours, as `sounds.bell`.
     fn unknown(&self) -> Vec<String> {
         [
             ("", &self.unknown),
             ("restore.", &self.restore.unknown),
             ("sounds.", &self.sounds.unknown),
+            ("monitors.", &self.monitors.unknown),
         ]
         .into_iter()
         .flat_map(|(table, unknown)| unknown.keys().map(move |key| format!("{table}{key}")))
@@ -152,6 +184,13 @@ mod tests {
         assert!(sounds.enabled);
         assert_eq!(sounds.done.as_deref(), Some("~/ding.oga"));
         assert_eq!(sounds.waiting, None);
+    }
+
+    #[test]
+    fn reads_monitors() {
+        assert!(!read("").unwrap().monitors.independent, "one space across the desk by default");
+        let monitors = read("[monitors]\nindependent = true\n").unwrap().monitors;
+        assert!(monitors.independent);
     }
 
     #[test]
