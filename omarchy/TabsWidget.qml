@@ -121,7 +121,7 @@ BarWidget {
   readonly property real recessEdge: {
     if (!root.parts) return 0
     var here = !!root.sidebar.screen && root.sidebar.screen.name === root.screenName
-    var uncovered = here ? root.sidebar.uncovered : root.sidebar.railRoom
+    var uncovered = here ? root.sidebar.uncovered : root.sidebar.railRoomOn(root.screenName)
     return uncovered + Math.min(root.sidebar.gapLeft, uncovered)
   }
   onPartsChanged: root.placeLater()

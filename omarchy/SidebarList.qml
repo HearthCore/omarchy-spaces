@@ -78,6 +78,8 @@ Item {
   // None when the header is on the bar (TabsWidget.qml).
   readonly property int headerHeight: root.sidebar.headerOnBar ? 0 : root.slot
   readonly property int searchHeight: root.slot
+  // The switch above it, that leaves this screen out of Spaces or puts it back.
+  readonly property int screenToggleHeight: root.slot
   // How much its text shows: all of it while the sidebar is expanded on this
   // screen, none of it otherwise, fading quickly between, so the rail is
   // icons alone.
@@ -330,7 +332,7 @@ Item {
     Item {
       width: parent.width
       // The column spaces only the rows it shows.
-      height: parent.height - root.headerHeight - root.searchHeight - parent.spacing * (root.sidebar.headerOnBar ? 1 : 2)
+      height: parent.height - root.headerHeight - root.searchHeight - root.screenToggleHeight - parent.spacing * (root.sidebar.headerOnBar ? 2 : 3)
 
       ListView {
         id: list
@@ -667,6 +669,61 @@ Item {
         opacity: 0.7
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
+      }
+    }
+
+    // Whether this screen is part of Spaces, or left out of them: a cell on the
+    // rail above the search, that keeps its place as the sidebar expands and
+    // gains its label there. Spaces covers a screen with the rail down its edge
+    // and follows a space change; left out, it is a plain Hyprland screen.
+    Item {
+      id: screenRow
+      readonly property bool plain: !!root.sidebar && root.sidebar.isPlain(root.screen ? root.screen.name : "")
+      readonly property real boxInset: (root.slot - root.sidebar.controlSize) / 2
+      width: parent.width
+      height: root.screenToggleHeight
+
+      Rectangle {
+        x: screenRow.boxInset
+        y: screenRow.boxInset
+        width: Math.min(parent.width, root.highlightWidth) - screenRow.boxInset * 2
+        height: root.sidebar.controlSize
+        radius: root.sidebar.badgeRadius
+        color: screenMouse.containsMouse ? root.hoverBackground : "transparent"
+      }
+
+      Item {
+        width: root.slot
+        height: parent.height
+        opacity: screenRow.plain ? 0.45 : 1
+
+        SlotIcon {
+          // A monitor (nf-md-monitor), dimmed while the screen is left out.
+          text: "\u{f0379}"
+          lit: screenMouse.containsMouse
+        }
+      }
+
+      Text {
+        x: root.textX
+        width: Math.max(0, parent.width - root.textX - root.margin)
+        height: parent.height
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        text: screenRow.plain ? "Stays put" : "Follows spaces"
+        color: root.foreground
+        opacity: 0.7 * root.textShown
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        elide: Text.ElideRight
+      }
+
+      MouseArea {
+        id: screenMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.sidebar.toggleRail(root.screen ? root.screen.name : "")
       }
     }
 

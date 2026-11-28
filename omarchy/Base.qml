@@ -64,7 +64,7 @@ Scope {
         visible: !!root.sidebar
         x: base.barOn("left")
         y: base.barOn("top")
-        width: !root.sidebar ? 0 : base.expanding ? root.sidebar.revealed : root.sidebar.railRoom
+        width: !root.sidebar ? 0 : base.expanding ? root.sidebar.revealed : root.sidebar.railRoomOn(base.modelData.name)
         height: base.height - y - base.barOn("bottom")
         color: surface.background
         clip: true

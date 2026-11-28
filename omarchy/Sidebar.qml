@@ -102,13 +102,25 @@ Item {
   property int gapLeft: 0
   // How far from its screen's left edge the windows begin by the rail.
   readonly property int railEdge: railWidth + gapLeft
-  // Whether the rail is hidden (`toggleRail`): the windows then reach the
-  // screen's edge, while the logo stays on the bar and expanding still shows
-  // the whole sidebar. Kept across restarts by a file in the state folder.
-  property bool railHidden: false
-  // The room the rail takes beside the windows: its width, or none.
-  readonly property int railRoom: railHidden ? 0 : railWidth
-  readonly property string railHiddenFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy-spaces/rail-hidden"
+  // The screens that aren't part of Spaces (`toggleRail`): no rail down their
+  // edge, and they keep their workspace when a space changes on the others.
+  // Kept across restarts by a file in the state folder; the older one, which
+  // hid the rail everywhere, still counts and names no screen.
+  property var plainScreens: ({})
+  // The room the rail takes beside the windows on `name`'s screen: its width,
+  // or none where that screen isn't part of Spaces.
+  function railRoomOn(name) {
+    return root.isPlain(name) ? 0 : root.railWidth
+  }
+  function isPlain(name) {
+    return !!name && root.plainScreens[name] === true
+  }
+  // The room it takes on the screen it expands on.
+  readonly property int railRoom: root.railRoomOn(root.screen ? root.screen.name : "")
+  readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy-spaces"
+  readonly property string railHiddenFile: root.stateDir + "/rail-hidden.json"
+  // Where the version before per-screen screens kept the rail hidden anywhere.
+  readonly property string railHiddenAllFile: root.stateDir + "/rail-hidden"
   // How much of it the windows leave uncovered on its screen, from the rail's
   // width to its whole width, on the curve Hyprland slides them on, starting
   // as they start. It is worked out from the clock each frame, rather than by
@@ -194,18 +206,51 @@ Item {
     else root.show(screen)
   }
 
-  // Hides the rail, or shows it again.
-  function toggleRail() {
-    root.railHidden = !root.railHidden
+  // Leaves the screen `name` out of Spaces, or puts it back in, and records it.
+  // A screen Spaces covers has the rail down its edge and follows a space
+  // change; one left out is a plain Hyprland screen, with no rail and its
+  // workspace its own.
+  function toggleRail(name) {
+    var target = name || (root.controller && root.controller.focusedScreen()
+      ? root.controller.focusedScreen().name : "")
+    if (!target) return
+    var next = {}
+    for (var key in root.plainScreens) if (key !== target) next[key] = root.plainScreens[key]
+    if (!root.isPlain(target)) next[target] = true
+    root.plainScreens = next
     root.leading = root.windowsToMove()
-    Quickshell.execDetached(["sh", "-c", root.railHidden
-      ? "mkdir -p \"${1%/*}\" && : > \"$1\""
-      : "rm -f -- \"$1\"", "sh", root.railHiddenFile])
+    root.slideFrom = root.uncovered
+    root.slideStart = Date.now()
+    root.step()
+    var payload = "{\"screens\":" + JSON.stringify(Object.keys(next)) + "}"
+    Quickshell.execDetached(["sh", "-c",
+      "mkdir -p \"${1%/*}\" && printf '%s' \"$2\" > \"$1\"", "sh", root.railHiddenFile, payload])
+  }
+
+  // The screens left out, as the state file has them: the older file, which
+  // hid the rail everywhere, says `all`.
+  function ingestPlain(text) {
+    var data = null
+    try { data = JSON.parse(String(text || "")) } catch (e) { data = null }
+    if (!data || !data.screens) return
+    var next = {}
+    if (data.screens === "all") {
+      var screens = Quickshell.screens
+      for (var i = 0; i < screens.length; i++) next[screens[i].name] = true
+    } else if (data.screens instanceof Array) {
+      for (var j = 0; j < data.screens.length; j++) next[String(data.screens[j])] = true
+    }
+    root.plainScreens = next
   }
   Process {
     running: true
-    command: ["test", "-e", root.railHiddenFile]
-    onExited: function(code) { if (code === 0) root.railHidden = true }
+    // Reads the per-screen file, or the older one, which still counts.
+    command: ["sh", "-c",
+      "if [ -e \"$1\" ]; then cat \"$1\"; elif [ -e \"$2\" ]; then printf '{\"screens\":\"all\"}'; fi",
+      "sh", root.railHiddenFile, root.railHiddenAllFile]
+    stdout: StdioCollector {
+      onStreamFinished: root.ingestPlain(text)
+    }
   }
 
   // Takes the keyboard to search the list, showing the sidebar for it if it
@@ -417,7 +462,7 @@ Item {
       anchors { left: true; top: true; bottom: true }
       implicitWidth: 1
       exclusionMode: ExclusionMode.Normal
-      exclusiveZone: expanded ? root.panelWidth : root.railRoom
+      exclusiveZone: expanded ? root.panelWidth : root.railRoomOn(room.modelData.name)
       mask: Region {}
       color: "transparent"
       WlrLayershell.namespace: "omarchy-spaces-sidebar-room"
