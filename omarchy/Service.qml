@@ -70,6 +70,7 @@ Item {
   function search() { sidebarItem.search() }
   function endSearch() { sidebarItem.endSearch() }
   function toggleSidebar(screen) { sidebarItem.toggleSidebar(screen) }
+  function toggleSettings() { sidebarItem.toggleSettings() }
   function toggleRail() { sidebarItem.toggleRail() }
   function renameSpace() { controllerItem.renameSpace() }
   function renameTab() { controllerItem.renameTab("") }

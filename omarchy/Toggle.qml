@@ -26,6 +26,12 @@ Item {
     if (service) service.toggleSidebar()
   }
 
+  // Put the switches in the list's place, or the list back. Called through
+  // `omarchy-shell shell call com.t4t5.spaces toggleSettings`.
+  function toggleSettings(arg) {
+    if (service) service.toggleSettings()
+  }
+
   // Hide the rail, so the windows reach the screen's edge, or show it again.
   // Called through `omarchy-shell shell call com.t4t5.spaces toggleRail`.
   function toggleRail(arg) {

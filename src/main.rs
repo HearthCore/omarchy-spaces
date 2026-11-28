@@ -79,6 +79,9 @@ enum Cmd {
     /// Read, set, or remove opaque external metadata on a space.
     #[command(subcommand)]
     Meta(MetaCmd),
+    /// Read or write the switches in `~/.config/omarchy-spaces/config.toml`.
+    #[command(subcommand)]
+    Config(ConfigCmd),
     /// Report or clear external agent/program status (OSC 7501 compatible).
     #[command(subcommand)]
     Status(StatusCmd),
@@ -143,6 +146,23 @@ enum Cmd {
     /// Move the focused window to another space or tab.
     #[command(subcommand)]
     Window(WindowCmd),
+}
+
+#[derive(Subcommand)]
+enum ConfigCmd {
+    /// Print one of the config's switches, as `true` or `false`.
+    Get {
+        /// `restore.auto`, `monitors.independent`, …; omit for all of them.
+        name: Option<String>,
+    },
+    /// Set one of the config's switches, leaving the rest of the file as it is.
+    Set {
+        /// `restore.auto`, `monitors.independent`, …
+        name: String,
+        /// `true` or `false`.
+        #[arg(action = clap::ArgAction::Set)]
+        value: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -421,6 +441,8 @@ fn main() -> ExitCode {
             json,
         }) => commands::meta_set(space, key, value, json),
         Cmd::Meta(MetaCmd::Rm { space, key }) => commands::meta_rm(space, key),
+        Cmd::Config(ConfigCmd::Get { name }) => commands::config_get(name),
+        Cmd::Config(ConfigCmd::Set { name, value }) => commands::config_set(name, value),
         Cmd::Status(StatusCmd::Set {
             state,
             space,

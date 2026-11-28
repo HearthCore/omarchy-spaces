@@ -44,6 +44,9 @@ Item {
   property bool searchOnly: false
   // The screen it expands on, or last expanded on.
   property var screen: null
+  // Whether the settings have the list's place, which only the expanded
+  // sidebar shows.
+  property bool settingsOpen: false
   // Hyprland's window motion, read from `hyprctl animations -j`.
   property var motion: ({ duration: 379, bezier: [0.23, 1, 0.32, 1] })
   property string filterText: ""
@@ -65,7 +68,9 @@ Item {
   property bool headerOnBar: false
 
   property int customWidth: 0
-  readonly property int panelWidth: root.customWidth > 0 ? Math.max(root.railWidth, Style.space(root.customWidth)) : Style.space(200)
+  // The settings need more room than the spaces' names do.
+  readonly property int panelWidth: Math.max(root.settingsOpen ? Style.space(320) : 0,
+    root.customWidth > 0 ? Math.max(root.railWidth, Style.space(root.customWidth)) : Style.space(200))
 
   // The rail's geometry, from which the list's follows (SidebarList.qml).
   // Whatever `inset` and `badgeScale` are set to, these hold:
@@ -107,6 +112,10 @@ Item {
   // Kept across restarts by a file in the state folder; the older one, which
   // hid the rail everywhere, still counts and names no screen.
   property var plainScreens: ({})
+  // Bumped whenever that changes, so each screen's panels remap: a room
+  // reserved on a layer surface before it was mapped takes what it was made
+  // with, and only a remap applies the new one.
+  property int plainRev: 0
   // The room the rail takes beside the windows on `name`'s screen: its width,
   // or none where that screen isn't part of Spaces.
   function railRoomOn(name) {
@@ -189,6 +198,7 @@ Item {
 
   function hide() {
     if (!root.opened) return
+    root.settingsOpen = false
     var wasSearching = root.searching
     root.stopSearching()
     root.leading = root.windowsToMove()
@@ -206,6 +216,13 @@ Item {
     else root.show(screen)
   }
 
+  // Shows the settings in the list's place, or the list again.
+  function toggleSettings() {
+    if (!root.opened) root.show()
+    root.settingsOpen = !root.settingsOpen
+    if (root.settingsOpen && root.searching) root.cancelSearch()
+  }
+
   // Leaves the screen `name` out of Spaces, or puts it back in, and records it.
   // A screen Spaces covers has the rail down its edge and follows a space
   // change; one left out is a plain Hyprland screen, with no rail and its
@@ -218,6 +235,7 @@ Item {
     for (var key in root.plainScreens) if (key !== target) next[key] = root.plainScreens[key]
     if (!root.isPlain(target)) next[target] = true
     root.plainScreens = next
+    root.plainRev += 1
     root.leading = root.windowsToMove()
     root.slideFrom = root.uncovered
     root.slideStart = Date.now()
@@ -241,6 +259,7 @@ Item {
       for (var j = 0; j < data.screens.length; j++) next[String(data.screens[j])] = true
     }
     root.plainScreens = next
+    root.plainRev += 1
   }
   Process {
     running: true
@@ -248,6 +267,20 @@ Item {
     command: ["sh", "-c",
       "if [ -e \"$1\" ]; then cat \"$1\"; elif [ -e \"$2\" ]; then printf '{\"screens\":\"all\"}'; fi",
       "sh", root.railHiddenFile, root.railHiddenAllFile]
+    stdout: StdioCollector {
+      onStreamFinished: root.ingestPlain(text)
+    }
+  }
+  // The file is read again once the shell has settled: a panel that is made
+  // before that doesn't always take what it says.
+  Timer {
+    interval: 1200
+    running: true
+    onTriggered: readPlain.running = true
+  }
+  Process {
+    id: readPlain
+    command: ["cat", root.railHiddenFile]
     stdout: StdioCollector {
       onStreamFinished: root.ingestPlain(text)
     }
@@ -485,6 +518,11 @@ Item {
         target: room.modelData
         function onXChanged() { remapSettle.restart() }
         function onYChanged() { remapSettle.restart() }
+      }
+      // What the rail takes changed: remap, so the room follows.
+      Connections {
+        target: root
+        function onPlainRevChanged() { remapSettle.restart() }
       }
     }
   }

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import "Spaces.mjs" as Spaces
@@ -84,6 +85,62 @@ Item {
   readonly property int searchHeight: root.slot
   // The switch above it, that leaves this screen out of Spaces or puts it back.
   readonly property int screenToggleHeight: root.slot
+  // The settings button below the search, which only the expanded sidebar
+  // shows, and the settings themselves, which take the list's place.
+  readonly property int settingsButtonHeight: root.textShown > 0.5 ? root.slot : 0
+  readonly property bool settingsShown: !!root.sidebar && root.sidebar.settingsOpen
+  // The switches in the config, as `space config get` gives them: the ones the
+  // panel shows, with the words they go by.
+  property var switches: []
+  readonly property var switchLabels: ({
+    "monitors.independent": "Each monitor its own space",
+    "restore.auto": "Open the spaces again after a restart",
+    "restore.agents": "…with the agents' conversations",
+    "restore.browsers": "…with the browser's windows",
+    "sounds.enabled": "Sounds when an agent needs you"
+  })
+  readonly property var switchOrder: [
+    "monitors.independent",
+    "restore.auto",
+    "restore.agents",
+    "restore.browsers",
+    "sounds.enabled"
+  ]
+
+  function loadSwitches() {
+    if (!switchesProc.running) switchesProc.running = true
+  }
+  function parseSwitches(text) {
+    var found = {}
+    String(text || "").split("\n").forEach(function(line) {
+      var at = line.indexOf("=")
+      if (at < 0) return
+      found[line.slice(0, at).trim()] = line.slice(at + 1).trim() === "true"
+    })
+    var out = []
+    for (var i = 0; i < root.switchOrder.length; i++) {
+      var name = root.switchOrder[i]
+      if (found[name] === undefined) continue
+      out.push({ name: name, label: root.switchLabels[name] || name, value: found[name] })
+    }
+    root.switches = out
+  }
+  function setSwitch(name, value) {
+    setProc.command = ["space", "config", "set", name, value ? "true" : "false"]
+    if (!setProc.running) setProc.running = true
+  }
+  Process {
+    id: switchesProc
+    command: ["space", "config", "get"]
+    stdout: StdioCollector {
+      onStreamFinished: root.parseSwitches(text)
+    }
+  }
+  Process {
+    id: setProc
+    onExited: root.loadSwitches()
+  }
+  onSettingsShownChanged: if (root.settingsShown) root.loadSwitches()
   // How much its text shows: all of it while the sidebar is expanded on this
   // screen, none of it otherwise, fading quickly between, so the rail is
   // icons alone.
@@ -336,11 +393,12 @@ Item {
     Item {
       width: parent.width
       // The column spaces only the rows it shows.
-      height: parent.height - root.headerHeight - root.searchHeight - root.screenToggleHeight - parent.spacing * (root.sidebar.headerOnBar ? 2 : 3)
+      height: parent.height - root.headerHeight - root.searchHeight - root.screenToggleHeight - root.settingsButtonHeight - parent.spacing * (root.sidebar.headerOnBar ? 2 : 3)
 
       ListView {
         id: list
         anchors.fill: parent
+        visible: !root.settingsShown
         model: root.sidebar.shownRows
         clip: true
         spacing: Style.spacing.xxs
@@ -675,6 +733,73 @@ Item {
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
       }
+
+        // The settings, in the list's place: the switches in the config, set
+        // here rather than in a file.
+        Item {
+              anchors.fill: parent
+              visible: root.settingsShown
+
+          Column {
+            anchors.fill: parent
+            spacing: Style.spacing.xxs
+
+            Repeater {
+              model: root.switches
+
+              delegate: Item {
+                id: settingRow
+                required property var modelData
+                width: parent.width
+                height: root.slot
+
+                Text {
+                  x: root.textX
+                  width: Math.max(0, parent.width - root.textX - root.margin - root.slot)
+                  height: parent.height
+                  verticalAlignment: Text.AlignVCenter
+                  textFormat: Text.PlainText
+                  text: settingRow.modelData.label
+                  color: root.foreground
+                  opacity: 0.85 * root.textShown
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                  elide: Text.ElideRight
+                }
+
+                Rectangle {
+                  id: pill
+                  readonly property bool on: !!settingRow.modelData.value
+                  width: Style.space(30)
+                  height: Style.space(16)
+                  radius: height / 2
+                  anchors.right: parent.right
+                  anchors.rightMargin: root.margin
+                  anchors.verticalCenter: parent.verticalCenter
+                  color: pill.on ? root.accent
+                    : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.22)
+
+                  Rectangle {
+                    width: parent.height - Style.space(4)
+                    height: width
+                    radius: width / 2
+                    y: Style.space(2)
+                    x: pill.on ? parent.width - width - Style.space(2) : Style.space(2)
+                    color: root.foreground
+                    Behavior on x { NumberAnimation { duration: Style.duration(120) } }
+                  }
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.setSwitch(settingRow.modelData.name, !settingRow.modelData.value)
+                }
+              }
+            }
+          }
+        }
     }
 
     // Whether this screen is part of Spaces, or left out of them: a cell on the
@@ -834,6 +959,52 @@ Item {
         hoverEnabled: true
         cursorShape: Qt.IBeamCursor
         onClicked: root.sidebar.search()
+      }
+    }
+
+    // The settings: a gear under the search, which the expanded sidebar only
+    // shows, that puts the switches in the list's place.
+    Item {
+      visible: root.settingsButtonHeight > 0
+      width: parent.width
+      height: root.settingsButtonHeight
+
+      Rectangle {
+        x: (root.slot - root.sidebar.controlSize) / 2
+        y: (root.slot - root.sidebar.controlSize) / 2
+        width: Math.min(parent.width, root.highlightWidth) - x * 2
+        height: root.sidebar.controlSize
+        radius: root.sidebar.badgeRadius
+        color: root.settingsShown ? root.selectedBackground
+          : settingsMouse.containsMouse ? root.hoverBackground : "transparent"
+      }
+
+      SlotIcon {
+        // A gear (nf-md-cog).
+        text: "\u{f0493}"
+        lit: root.settingsShown || settingsMouse.containsMouse
+      }
+
+      Text {
+        x: root.textX
+        width: Math.max(0, parent.width - root.textX - root.margin)
+        height: parent.height
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        text: "Settings"
+        color: root.foreground
+        opacity: 0.7 * root.textShown
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        elide: Text.ElideRight
+      }
+
+      MouseArea {
+        id: settingsMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.sidebar.toggleSettings()
       }
     }
   }
